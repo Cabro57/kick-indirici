@@ -64,6 +64,7 @@ class WorkerMixin:
             "concurrent_fragment_downloads": self._frag_threads(),
             "retries": 10,
             "fragment_retries": 20,
+            "skip_unavailable_fragments": False,   # alinamayan parca atlanmasin: eksik video "bitti" gorunmesin
             "windowsfilenames": True,
             "progress_hooks": [hook],
             "quiet": True,
@@ -72,6 +73,8 @@ class WorkerMixin:
         }
         if self._ffmpeg:
             opts["ffmpeg_location"] = self._ffmpeg
+        if d.section and self._ffmpeg:
+            opts["fixup"] = "never"     # TS -> MP4 duzeltmesini _cut ayni gecisde yapar (bir tam yazma eksik)
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(d.url, download=False)
@@ -92,7 +95,8 @@ class WorkerMixin:
                     anchor = int(info["tbr"] * 125 * duration)   # kbit/s -> bayt
                 d.exact = bool(info.get("filesize"))
                 part = d.filename + ".part"
-                self._check_space(d, (info.get("filesize") or anchor or 0)
+                # son adimda (yt-dlp duzeltmesi ya da kesme) dosya gecici bir kopyaya yazilir: iki kat yer
+                self._check_space(d, 2 * (info.get("filesize") or anchor or 0)
                                   - (os.path.getsize(part) if os.path.exists(part) else 0))
                 if d.cancel:
                     raise DownloadCancelled()
@@ -150,6 +154,7 @@ class WorkerMixin:
             "concurrent_fragment_downloads": self._frag_threads(),
             "retries": 10,
             "fragment_retries": 20,
+            "skip_unavailable_fragments": False,   # alinamayan parca atlanmasin: eksik video "bitti" gorunmesin
             "windowsfilenames": True,
             "progress_hooks": [hook],
             "quiet": True,
@@ -158,6 +163,7 @@ class WorkerMixin:
         }
         if self._ffmpeg:
             opts["ffmpeg_location"] = self._ffmpeg
+            opts["fixup"] = "never"     # her parca _cut'ta MP4'e duzeltilir
         try:
             if not self._ffmpeg:
                 raise UserError(t("err.mergeNeedsFfmpeg"))

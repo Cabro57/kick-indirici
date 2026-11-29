@@ -39,7 +39,7 @@ def norm_name(template):
 CPU = os.cpu_count() or 4
 
 
-FRAG_THREADS = max(8, min(32, CPU * 2))      # her video icin parca thread sayisi
+FRAG_THREADS = 8                             # her video icin parca thread sayisi; olcum: hat 4 baglantida doluyor (PERF.md)
 
 
 MAX_PARALLEL = max(2, min(6, CPU // 2))      # otomatik ayarin cikabilecegi ust sinir
