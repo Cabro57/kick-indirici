@@ -6,7 +6,7 @@ import shutil
 import sys
 
 
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 
 
 POSTHOG_HOST = "https://eu.i.posthog.com"     # anonim kullanim verisi (izinle): PostHog AB
