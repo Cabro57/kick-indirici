@@ -18,7 +18,7 @@ from kickindir.services.chat_video import render_video
 from kickindir.config import LIVE_CHAT_LAG, log
 from kickindir.core.engine import out_template
 from kickindir.core.i18n import t
-from kickindir.services.kick import kick_get, kick_time, live_info, live_variant, parse_link, playlist_duration
+from kickindir.services.kick import kick_get, kick_time, live_info, live_variant, parse_link, playlist_duration, vod_thumb
 from kickindir.core.util import UserError, fill_name, fmt_hms, trim_playlist
 
 
@@ -78,7 +78,7 @@ class WorkerMixin:
                 if d.title == d.url:
                     d.title = info.get("title") or d.url
                 if not d.thumb:
-                    d.thumb = info.get("thumbnail") or ""
+                    d.thumb = vod_thumb(info.get("thumbnail"))
                 d.filename = ydl.prepare_filename(info)
                 duration = info.get("duration")
                 if d.section:
@@ -167,7 +167,7 @@ class WorkerMixin:
                 if d.title == d.url:
                     d.title = info.get("title") or d.url
                 if not d.thumb:
-                    d.thumb = info.get("thumbnail") or ""
+                    d.thumb = vod_thumb(info.get("thumbnail"))
                 d.filename = ydl.prepare_filename(info)
             if os.path.exists(d.filename):          # onceden birlestirilmis
                 d.size = os.path.getsize(d.filename)

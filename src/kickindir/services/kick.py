@@ -114,6 +114,15 @@ def live_variant(master_url, quality):
     return max(match or video, key=lambda v: v["bw"])["url"]
 
 
+_CHANNEL_THUMB = re.compile(r"/api/v\d+/channels/\d+/thumbnail\b")
+
+
+def vod_thumb(url):
+    """Kick bazi kanallarda her VOD icin ayni kanal kapagini verir (web.kick.com/api/v1/channels/<id>/thumbnail.jpeg):
+    bu yayinin kendi karesi degil, o yuzden kapak yok sayilir (arayuz yedegi gosterir ve gercek kareyi ister)."""
+    return "" if not url or _CHANNEL_THUMB.search(url) else url
+
+
 def fetch_channel(slug):
     ch = kick_get(f"https://kick.com/api/v2/channels/{slug}")
     user = ch.get("user") or {}
@@ -129,7 +138,9 @@ def fetch_channel(slug):
             "start": v.get("start_time") or v.get("created_at") or "",
             "duration": round((v.get("duration") or 0) / 1000),
             "views": video.get("views") or v.get("views") or 0,
-            "thumb": (v.get("thumbnail") or {}).get("src") or "",
+            # suren yayinda kanal kapagi o anki karedir; biten yayinda kanal kapagi baska yayina ait olabilir
+            "thumb": ((v.get("thumbnail") or {}).get("src") or "") if v.get("is_live")
+                     else vod_thumb((v.get("thumbnail") or {}).get("src")),
             "category": ((v.get("categories") or [{}])[0] or {}).get("name", ""),
             # API'nin verdigi tum kategoriler (zaman bilgisi yok)
             "categories": [c["name"] for c in v.get("categories") or [] if c and c.get("name")],

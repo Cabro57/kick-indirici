@@ -842,15 +842,27 @@ function bindThumb(host, v) {
 
 /* TEK yol: her kapak resmi buradan gecer. Resim yuklenene dek gorunmez; bos / hata / cok kucuk / parazit ise yedek (.pfb),
    ardindan upgrade() varsa gercek kare istenir. host: konumlu kutu, ilk cocugu <img>. */
+/* Kick'in her VOD'a verdigi ortak kanal kapagi (web.kick.com/api/v1/channels/<id>/thumbnail.jpeg) yayinin karesi degil;
+   eski kayitlarda (kutuphane, kesit setleri) hala durabilir, kapak yok sayilir */
+const CHANNEL_THUMB = /\/api\/v\d+\/channels\/\d+\/thumbnail\b/;
+const SLOW_THUMB_MS = 2500;   // kapak bu surede gelmezse yedek gosterilir; sonra gelirse yerine gecer
+
 function bindPhoto(host, url, avatar, upgrade, strict) {
   const img = host.querySelector(":scope > img");
   img.classList.add("pimg");
   if (!img._ldb) { img._ldb = true; img.addEventListener("load", () => img.classList.add("ld")); }
-  const miss = () => { img.removeAttribute("src"); showFallback(host, avatar || ""); if (upgrade) upgrade(); };
-  if (!url) { miss(); return; }
+  clearTimeout(img._slow);
+  const miss = () => { clearTimeout(img._slow); img.removeAttribute("src"); showFallback(host, avatar || ""); if (upgrade) upgrade(); };
+  if (!url || CHANNEL_THUMB.test(url)) { miss(); return; }
   img.addEventListener("error", miss, { once: true });
-  img.addEventListener("load", () => { if (img.naturalWidth < 32) miss(); else verifyThumb(host, !!strict, miss); }, { once: true });
+  img.addEventListener("load", () => {
+    clearTimeout(img._slow);
+    if (img.naturalWidth < 32) { miss(); return; }
+    if (host.querySelector(":scope > .pfb")) clearFallback(host);   // gec gelen kapak yedegin yerine gecer
+    verifyThumb(host, !!strict, miss);
+  }, { once: true });
   img.src = url;
+  if (!img.complete) img._slow = setTimeout(() => { if (img.getAttribute("src") === url && !img.complete) showFallback(host, avatar || ""); }, SLOW_THUMB_MS);
 }
 
 /* ana sayfa kutulari ve secim listesi: kapak kutularini baglar */
