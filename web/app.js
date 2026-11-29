@@ -967,15 +967,20 @@ function bindLibThumb(host, e) {
 }
 
 const SPIN = `<div class="spin" aria-hidden="true"><svg viewBox="0 0 50 50"><circle class="trk" cx="25" cy="25" r="20"/><circle class="arc" cx="25" cy="25" r="20"/></svg></div>`;
+/* kart onizlemesi imlec kartin ustunde HOVER_OPEN_MS boyunca durunca acilir; bu surede HOVER_MOVE_PX'ten fazla kayarsa
+   sayac bastan baslar (kartlarin uzerinden gecerken acilmaz) */
+const HOVER_OPEN_MS = 900;
+const HOVER_MOVE_PX = 8;
 const hover = {
-  timer: 0, hls: null, card: null, video: null, url: null, zone: null, peekTimer: 0,
+  timer: 0, hls: null, card: null, video: null, url: null, zone: null, peekTimer: 0, arm: null, ax: 0, ay: 0,
   start(card) {
     if (!state.settings.hoverPreview || this.card === card || card.dataset.url === state.focus || floatHeldByMenu()) return;
     this.stop();
     const v = itemByUrl(card.dataset.url);
     if (!v || !v.source || !(window.Hls && Hls.isSupported())) return;
     this.card = card;
-    this.timer = setTimeout(() => {
+    const go = () => {
+      this.arm = null;
       const video = document.createElement("video");
       video.muted = true;
       video.playsInline = true;
@@ -1005,7 +1010,13 @@ const hover = {
       this.hls = hls;
       this.video = video;
       this.url = v.url;
-    }, 450);
+    };
+    this.arm = (x, y) => { clearTimeout(this.timer); this.ax = x; this.ay = y; this.timer = setTimeout(go, HOVER_OPEN_MS); };
+    this.arm(this.ax, this.ay);
+  },
+  /* bekleme surerken imlec kayarsa sayac bastan */
+  moved(x, y) {
+    if (this.arm && Math.hypot(x - this.ax, y - this.ay) > HOVER_MOVE_PX) this.arm(x, y);
   },
   /* altta ince ilerleme cubugu (YouTube gibi); imlecle uzerine gelince kalinlasir, zaman etiketi ve (onbellekteyse)
      o anin karesi cikar, onizleme oraya sarar. Cubuga tiklamak karti acmaz. Canli yayinda cubuk yok. */
@@ -1073,6 +1084,7 @@ const hover = {
   stop() {
     clearTimeout(this.timer);
     clearTimeout(this.peekTimer);
+    this.arm = null;
     if (this.zone) { this.zone.remove(); this.zone = null; }
     hcard.close();
     if (this.card) this.card.querySelector(".thumb").classList.remove("loading", "scrub");
@@ -4277,8 +4289,9 @@ function bind() {
   grid.addEventListener("pointerover", (e) => {
     if (floatHeldByMenu()) return;               // menu acikken komsu kart onizlemeyi baslatip kayan karti kapatmasin
     const c = e.target.closest(".card[data-url]");
-    if (c) { hover.start(c); prewarm.over(c); }
+    if (c) { if (hover.card !== c) { hover.ax = e.clientX; hover.ay = e.clientY; } hover.start(c); prewarm.over(c); }
   });
+  grid.addEventListener("pointermove", (e) => hover.moved(e.clientX, e.clientY), { passive: true });
   const inFloat = (el) => !!(el && el.closest && el.closest("#hCard"));
   grid.addEventListener("pointerleave", (e) => { if (inFloat(e.relatedTarget) || floatHeldByMenu()) return; hover.stop(); prewarm.cancel(); });
   grid.addEventListener("pointerout", (e) => {
