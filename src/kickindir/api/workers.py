@@ -15,7 +15,7 @@ from yt_dlp.utils import DownloadCancelled
 
 from kickindir.services.chat import chat_entry, fetch_range, write_chat
 from kickindir.services.chat_video import render_video
-from kickindir.config import LIVE_CHAT_LAG, log
+from kickindir.config import LIVE_CHAT_LAG, LIVE_RETRY_FOR, LIVE_RETRY_QUICK, log
 from kickindir.core.engine import out_template
 from kickindir.core.i18n import t
 from kickindir.services.kick import kick_get, kick_time, live_info, live_variant, parse_link, playlist_duration, vod_thumb
@@ -303,42 +303,59 @@ class WorkerMixin:
                              t("file.live", when=time.strftime("%Y-%m-%d %H.%M")))
             base = os.path.join(self._folder, name)
             ts, d.filename = base + ".ts", base + ".mp4"
-            d.proc = subprocess.Popen(
-                [self._ffmpeg, "-v", "error", "-y", "-i", src, "-map", "0", "-c", "copy", "-f", "mpegts", ts],
-                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errlog,
-                creationflags=subprocess.CREATE_NO_WINDOW)
             d.status, d.started = "recording", time.time()
             self._push(force=True)
-            last, tick = 0, time.monotonic()
-            while d.proc.poll() is None:
+            # ffmpeg kendiliginden cikarsa (yayin bitti ya da baglanti / liste koptu) kanal hala canliysa
+            # yeni parcayla surer; sonda parcalar tek dosyada birlesir
+            parts, done_bytes, quick = [], 0, 0
+            while True:
+                part = ts if not parts else f"{base}.{len(parts) + 1}.ts"
+                began = time.monotonic()
+                d.proc = subprocess.Popen(
+                    [self._ffmpeg, "-v", "error", "-y", "-i", src, "-map", "0", "-c", "copy", "-f", "mpegts", part],
+                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errlog,
+                    creationflags=subprocess.CREATE_NO_WINDOW)
+                last, tick = 0, time.monotonic()
+                while d.proc.poll() is None:
+                    if d.cancel:
+                        self._stop_proc(d.proc)
+                        break
+                    time.sleep(1)
+                    size = os.path.getsize(part) if os.path.exists(part) else 0
+                    now = time.monotonic()
+                    d.speed, d.size, last, tick = (size - last) / (now - tick), done_bytes + size, size, now
+                size = os.path.getsize(part) if os.path.exists(part) else 0
+                if size:
+                    parts.append(part)
+                    done_bytes += size
+                elif os.path.exists(part):
+                    os.remove(part)
                 if d.cancel:
-                    self._stop_proc(d.proc)
                     break
-                time.sleep(1)
-                size = os.path.getsize(ts) if os.path.exists(ts) else 0
-                now = time.monotonic()
-                d.speed, d.size, last, tick = (size - last) / (now - tick), size, size, now
+                # hic veri yazmadan hemen cikti: liste bitmis ya da bozuk; ust uste olursa birak
+                quick = quick + 1 if not size and time.monotonic() - began < LIVE_RETRY_QUICK else 0
+                if quick >= 3:
+                    break
+                d.speed = 0.0
+                src = self._live_back(slug, d)
+                if not src:
+                    break
+                log.info("canli kayit koptu, surduruluyor: %s (parca %d)", slug, len(parts) + 1)
             d.ended = time.time()
-            if not os.path.exists(ts) or os.path.getsize(ts) == 0:
+            if not parts:
                 if d.cancel:
                     raise DownloadCancelled()
                 errlog.seek(0)
                 raise UserError(t("err.recFailed", e=errlog.read().decode("utf-8", "ignore").strip()[-160:]))
-            if not self._prefs["liveRemux"]:      # .ts olarak kalsin
+            remux = self._prefs["liveRemux"]
+            if len(parts) == 1 and not remux:      # .ts olarak kalsin
                 d.filename = ts
                 d.size = os.path.getsize(ts)
                 d.status, d.pct, d.eta = "done", 100.0, 0
                 return
             d.status, d.speed = "merging", 0.0
             self._push(force=True)
-            r = subprocess.run([self._ffmpeg, "-y", "-v", "error", "-i", ts, "-map", "0", "-c", "copy",
-                                "-movflags", "+faststart", d.filename],
-                               capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
-            if r.returncode == 0 and os.path.exists(d.filename):
-                os.remove(ts)
-            else:                       # mp4'e cevrilemezse .ts kalsin, o da oynar
-                log.info("canli kayit mp4'e cevrilemedi: %s", r.stderr.decode("utf-8", "ignore")[-300:])
-                d.filename = ts
+            d.filename = self._join_live(parts, d.filename if remux else ts, remux)
             d.size = os.path.getsize(d.filename)
             d.status, d.pct, d.eta = "done", 100.0, 0
         except Exception as e:  # noqa: BLE001 - hatayi kullaniciya goster
@@ -357,6 +374,47 @@ class WorkerMixin:
             if d.status == "done":
                 self._remember(d)
             self._push(force=True)
+
+    def _live_back(self, slug, d):
+        """Kayit kesildi: kanal LIVE_RETRY_FOR sn icinde (yeniden) canliysa secili kalitenin listesi, degilse None.
+        Kullanici durdurursa hemen None."""
+        end, wait = time.monotonic() + LIVE_RETRY_FOR, 5        # ilk bakis 5 sn sonra, sonra 10 sn'de bir
+        while time.monotonic() < end:
+            for _ in range(wait):
+                if d.cancel:
+                    return None
+                time.sleep(1)
+            wait = 10
+            try:
+                ch = kick_get(f"https://kick.com/api/v2/channels/{slug}")
+                if live_info(ch):
+                    return live_variant(ch["playback_url"], self._quality)
+            except Exception as e:  # noqa: BLE001 - ag: bir sonraki bakista tekrar
+                log.info("canli kayit, kanal kontrolu: %s", e)
+        return None
+
+    def _join_live(self, parts, out, remux):
+        """Kaydin parcalari tek dosyada (yeniden kodlamadan). remux: .mp4, degilse .ts. Basarida parcalar silinir
+        ve cikti doner; olmazsa parcalar kalir ve ilki doner (hepsi ayri ayri oynar)."""
+        listing = out + ".liste.txt"
+        with open(listing, "w", encoding="utf-8") as f:
+            for p in parts:
+                f.write("file '" + p.replace("\\", "/").replace("'", "'\\''") + "'\n")
+        fmt = ["-movflags", "+faststart"] if remux else ["-f", "mpegts"]
+        tmp = out + ".birlesik" + os.path.splitext(out)[1]      # cikti ilk parcayla ayni ad olabilir (.ts)
+        r = subprocess.run([self._ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listing,
+                            "-map", "0", "-c", "copy", *fmt, tmp],
+                           capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        os.remove(listing)
+        if r.returncode != 0 or not os.path.exists(tmp):
+            log.info("canli kayit birlestirilemedi: %s", r.stderr.decode("utf-8", "ignore")[-300:])
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            return parts[0]
+        for p in parts:
+            os.remove(p)
+        os.replace(tmp, out)
+        return out
 
     def _download_chat(self, d):
         """Sohbeti indirir: tam VOD, kesit(ler), klip ya da biten canli kayit. Kick'in sohbet gecmisi API'si

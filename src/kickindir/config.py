@@ -79,6 +79,8 @@ CHAT_FORMATS = ("ass", "txt", "json", "html", "video")   # sohbet dosya bicimler
 
 
 LIVE_CHAT_LAG = 30                           # sohbet API'si canliyi bu kadar sn geriden verir
+LIVE_RETRY_FOR = 180                         # canli kayit koparsa kanal bu kadar sn icinde geri gelirse kayit surer
+LIVE_RETRY_QUICK = 20                        # ffmpeg veri yazmadan bu kadar sn icinde cikarsa 'hemen cikti' sayilir
 
 
 WEBVIEW2_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
