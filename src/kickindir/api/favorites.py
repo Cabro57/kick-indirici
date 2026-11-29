@@ -1,10 +1,14 @@
 """Favori yayincilar: canli durumu, yeni VOD sayaci, otomatik indirme."""
 
+import json
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
-from kickindir.config import LIVE_POLL, log
+from kickindir.config import LIVE_FAST, LIVE_FAST_FOR, LIVE_POLL, log
 from kickindir.core.i18n import t
-from kickindir.services.kick import fetch_channel, kick_error, kick_get, live_info, parse_link, vod_channel
+from kickindir.services.kick import (fetch_channel, kick_error, kick_get, live_info, parse_link, pusher_forget,
+                                     pusher_url, vod_channel)
 from kickindir.services.notify import toast
 
 
@@ -125,6 +129,9 @@ class FavoritesMixin:
         - autoDownload: autoSeen'den yeni ve bitmis VOD'lar kuyruga girer (program kapaliyken
           gelenler de). Suren yayinin VOD'u yayin bitince alinir."""
         first = True
+        self._fav_ids = {}              # kanal adi -> kanal no (anlik olay aboneligi icin)
+        self._live_fast_until = 0.0     # olay geldiyse bu ana dek kisa aralikla kontrol
+        threading.Thread(target=self._live_events, name="live-events", daemon=True).start()
         while not self._closing:
             favs = self.favorites()
             if favs:
@@ -132,8 +139,11 @@ class FavoritesMixin:
                     try:
                         if f.get("autoDownload"):
                             channel, vods = fetch_channel(f["slug"])
+                            self._fav_ids[f["slug"]] = channel["id"]
                             return f, channel["live"], vods
-                        return f, live_info(kick_get(f"https://kick.com/api/v2/channels/{f['slug']}")), None
+                        ch = kick_get(f"https://kick.com/api/v2/channels/{f['slug']}")
+                        self._fav_ids[f["slug"]] = ch.get("id")
+                        return f, live_info(ch), None
                     except Exception as e:  # noqa: BLE001 - bir kanal hatasi digerlerini durdurmaz
                         log.info("canli kontrolu %s: %s", f["slug"], e)
                         return f, False, None     # bilinmiyor: eski durum kalsin
@@ -161,8 +171,56 @@ class FavoritesMixin:
                     self._live_favs = now
                     self._push(force=True)
                 first = False
-            self._live_wake.wait(LIVE_POLL)
+            # olaydan hemen sonra API yayini birkac saniye gec gosterebilir: o arada kisa aralikla bakilir
+            self._live_wake.wait(LIVE_FAST if time.time() < self._live_fast_until else LIVE_POLL)
             self._live_wake.clear()
+
+    def _live_events(self):
+        """Favori kanallarin Kick anlik olaylarini dinler (Pusher, channel.<kanal no>): yayin basladi / bitti
+        olayi gelince canli kontrolu beklemeden yapilir. Bildirim, kayit vb. yine _watch_live'dadir; bu yalnizca
+        onu erken uyandirir. Baglanti yoksa _watch_live LIVE_POLL araligiyla calismaya devam eder.
+        Favori listesi degisirse abonelik bir sonraki mesajda (en gec Pusher'in 120 sn'lik ping'inde) yenilenir."""
+        from curl_cffi import requests as cffi_requests
+        fails = 0
+        while not self._closing:
+            slugs = {f["slug"] for f in self.favorites()}
+            ids = {i for s, i in list(self._fav_ids.items()) if i and s in slugs}
+            if not ids:
+                time.sleep(5)
+                continue
+            ws = None
+            try:
+                ws = cffi_requests.Session(impersonate="chrome").ws_connect(pusher_url())
+                for i in ids:
+                    ws.send(json.dumps({"event": "pusher:subscribe", "data": {"auth": "", "channel": f"channel.{i}"}}).encode())
+                while not self._closing:
+                    msg = json.loads(ws.recv()[0])
+                    ev = msg.get("event") or ""
+                    if ev == "pusher:ping":
+                        ws.send(b'{"event":"pusher:pong","data":{}}')
+                    elif ev == "pusher:error":
+                        pusher_forget()
+                        raise ConnectionError(str(msg.get("data")))
+                    elif ev.endswith(("StreamerIsLive", "StopStreamBroadcast")):
+                        log.info("anlik olay: %s %s", ev.rsplit("\\", 1)[-1], msg.get("channel"))
+                        self._live_fast_until = time.time() + LIVE_FAST_FOR
+                        self._live_wake.set()
+                    elif ev == "pusher_internal:subscription_succeeded":
+                        fails = 0
+                    slugs = {f["slug"] for f in self.favorites()}
+                    if {i for s, i in list(self._fav_ids.items()) if i and s in slugs} != ids:
+                        break       # favoriler degisti: yeniden abone ol
+            except Exception as e:  # noqa: BLE001 - baglanti koptu: artan bekleme ile yeniden
+                if not self._closing:
+                    fails += 1
+                    log.info("anlik olay baglantisi koptu: %s", e)
+                    time.sleep(min(300, 5 * 2 ** min(fails, 6)))
+            finally:
+                if ws is not None:
+                    try:
+                        ws.close()
+                    except Exception:  # noqa: BLE001
+                        pass
 
     def _auto_download(self, f, vods):
         """autoDownload acik favorinin yeni VOD'larini kuyruga ekler ve autoSeen'i ilerletir."""

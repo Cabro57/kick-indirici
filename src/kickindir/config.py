@@ -111,7 +111,9 @@ def find_ffmpeg():
 AFTER_DONE = ("none", "sleep", "shutdown")   # kuyruk bitince: hicbir sey / uyku / bilgisayari kapat
 
 
-LIVE_POLL = 120                              # favorilerin canli durumunu kontrol araligi (sn)
+LIVE_POLL = 60                               # favorilerin canli durumunu kontrol araligi (sn); anlik olaylar gelmezse yedek
+LIVE_FAST = 8                                # yayin basladi olayindan sonra API yayini gosterene dek kontrol araligi (sn)
+LIVE_FAST_FOR = 90                           # bu kisa aralik olaydan sonra bu kadar surer (sn)
 
 
 TOAST_APP_ID = "Cabro57.KickIndirici"

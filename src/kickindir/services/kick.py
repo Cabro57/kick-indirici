@@ -7,7 +7,7 @@ import time
 import urllib.request
 from curl_cffi import requests as cffi_requests
 
-from kickindir.config import QUALITIES
+from kickindir.config import QUALITIES, log
 from kickindir.core.i18n import t
 
 
@@ -18,6 +18,46 @@ def kick_get(url):
         raise LookupError("not found")
     r.raise_for_status()
     return r.json()
+
+
+# ---------- anlik olaylar (Pusher) ----------
+# Kick Pusher anahtarini artik web.kick.com'daki bir API'den dagitiyor ve degistirebiliyor (2026-11: eski
+# 32cbd69e... anahtari "not in this cluster" ile reddediliyor). Anahtar oradan alinir; alinamazsa bilinen son anahtar.
+PUSHER_KEY = "34bf7a0ff419a2a775b9"
+PUSHER_CLUSTER = "us2"
+_PUSHER_TTL = 6 * 3600
+_pusher = {"at": 0.0, "url": ""}
+_pusher_lock = threading.Lock()
+
+
+def pusher_url():
+    """Kick'in Pusher websocket adresi; 6 saat onbellekli."""
+    with _pusher_lock:
+        if _pusher["url"] and time.time() - _pusher["at"] < _PUSHER_TTL:
+            return _pusher["url"]
+        key, cluster = PUSHER_KEY, PUSHER_CLUSTER
+        try:
+            r = cffi_requests.post("https://web.kick.com/api/v1/realtime/connection", impersonate="chrome", timeout=15,
+                                   json={"client": {"id": "kick-indirici", "type": "web"},
+                                         "capabilities": {"accepted_providers": [{"provider": "pusher"}]}})
+            r.raise_for_status()
+            for c in (r.json().get("data") or {}).get("connections") or []:
+                cred = c.get("credentials") or {}
+                if c.get("provider") == "pusher" and re.fullmatch(r"[a-f0-9]{20}", cred.get("app_key") or "") \
+                        and re.fullmatch(r"[a-z0-9-]{1,20}", cred.get("cluster") or ""):
+                    key, cluster = cred["app_key"], cred["cluster"]
+                    break
+        except Exception as e:  # noqa: BLE001 - bilinen anahtarla devam
+            log.info("pusher anahtari alinamadi: %s", e)
+        _pusher["url"] = f"wss://ws-{cluster}.pusher.com/app/{key}?protocol=7&client=js&version=8.4.0&flash=false"
+        _pusher["at"] = time.time()
+        return _pusher["url"]
+
+
+def pusher_forget():
+    """Baglanti anahtar hatasiyla reddedildiyse bir sonraki pusher_url() yeniden sorar."""
+    with _pusher_lock:
+        _pusher["at"] = 0.0
 
 
 _VIDEO_TTL = 60

@@ -18,9 +18,8 @@ from kickindir.core.util import fill_name
 from kickindir.core.i18n import t
 from kickindir.services.chat import CHUNK, chat_entry, chat_page, fetch_range, hms
 from kickindir.services.chat_image import render_chat
-from kickindir.services.kick import kick_get, kick_time
+from kickindir.services.kick import kick_get, kick_time, pusher_forget, pusher_url
 
-PUSHER = "wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=8.4.0&flash=false"
 PART = 20                 # panelin 5 dk'lik parcasi 20 sn'lik dilimlerle paralel cekilir: ~1 sn
 LIVE_KEEP = 2000          # canli panelde tutulan en fazla mesaj
 DENSITY_BINS = 360        # yogunluk seridi en fazla bu kadar dilim (her biri tek istek)
@@ -112,7 +111,7 @@ class LiveChat:
         while not self.stopped:
             ws = None
             try:
-                ws = cffi_requests.Session(impersonate="chrome").ws_connect(PUSHER)
+                ws = cffi_requests.Session(impersonate="chrome").ws_connect(pusher_url())
                 ws.send(json.dumps({"event": "pusher:subscribe",
                                     "data": {"auth": "", "channel": f"chatrooms.{self.chatroom_id}.v2"}}).encode())
                 while not self.stopped:
@@ -123,6 +122,9 @@ class LiveChat:
                     ev = msg.get("event") or ""
                     if ev == "pusher:ping":
                         ws.send(b'{"event":"pusher:pong","data":{}}')
+                    elif ev == "pusher:error":
+                        pusher_forget()             # anahtar degismis olabilir: yeniden baglanirken tekrar sorulur
+                        raise ConnectionError(str(msg.get("data")))
                     elif ev.endswith("ChatMessageEvent"):
                         self._add([json.loads(msg.get("data") or "{}")])
             except Exception as e:  # noqa: BLE001 - baglanti koptu: biraz bekleyip yeniden
