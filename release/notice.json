@@ -1,0 +1,7 @@
+{
+  "min_version": "1.3.3",
+  "reason": {
+    "en": "Kick changed how it serves past broadcasts (VODs). Older versions can no longer list, preview, cut or download VODs.",
+    "tr": "Kick geçmiş yayınları (VOD) sunma biçimini değiştirdi. Eski sürümler artık VOD listeleyemiyor, önizleyemiyor, kesemiyor ve indiremiyor."
+  }
+}

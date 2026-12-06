@@ -2026,12 +2026,13 @@ async function openInCapcut(btn) {
 }
 
 /* onay penceresi: true/false doner. Varsayilan odak "Vazgec"te; Esc ve disari tik de vazgecer. */
-function askConfirm({ title, name, thumb, text, ok, ic = "trash" }) {
+function askConfirm({ title, name, thumb, text, ok, no, ic = "trash" }) {
   const dlg = $("askDlg");
   $("askIc").firstElementChild.setAttribute("href", `#i-${ic}`);
   $("askTitle").textContent = title;
   $("askText").textContent = text;
   $("askYes").textContent = ok;
+  $("askNo").textContent = no || t("common.cancel");
   $("askItem").hidden = !name;
   $("askName").textContent = name || "";
   $("askThumb").src = thumb || BLANK;
@@ -4024,15 +4025,34 @@ async function checkClipboard() {
 async function checkUpdate(manual) {
   const r = await state.api.check_update();
   if (r.update) {
+    const v = `<b>${esc(r.version)}</b>`;
     notice("update", {
-      icon: "gift", text: t("upd.available", { v: `<b>${esc(r.version)}</b>`, cur: `<span class="num">${esc(r.current)}</span>` }),
+      icon: r.required ? "alert" : "gift", warn: !!r.required,
+      text: r.required ? t("upd.required", { v, reason: esc(r.reason) })
+        : t("upd.available", { v, cur: `<span class="num">${esc(r.current)}</span>` }),
       actions: r.auto
         ? [[t("upd.update"), () => runUpdate(r, false), "primary"],
            [t("upd.updateRestart"), () => runUpdate(r, true)],
            [t("upd.notes"), () => state.api.open_url(r.url)]]
         : [[t("upd.openPage"), () => state.api.open_url(r.url), "primary"]],
     });
+    if (r.required) askRequiredUpdate(r);
   } else if (manual) toast(r.ok ? t("upd.upToDate", { v: r.current }) : t("upd.checkFailed"));
+}
+
+/* zorunlu guncelleme (manifestte "required"): bu surum artik duzgun calismiyor; nedeniyle birlikte pencere.
+   Oturumda bir kez; "Sonra" denirse uyari seridi kalir. */
+let requiredAsked = false;
+async function askRequiredUpdate(r) {
+  if (requiredAsked || $("askDlg").open) return;
+  requiredAsked = true;
+  const ok = await askConfirm({
+    title: t("upd.requiredTitle", { v: r.version }), ic: "alert", text: r.reason || t("upd.requiredDefault"),
+    ok: r.auto ? t("upd.updateRestart") : t("upd.openPage"), no: t("upd.later"),
+  });
+  if (!ok) return;
+  if (r.auto) runUpdate(r, true);
+  else state.api.open_url(r.url);
 }
 
 /* guncelleme: indirme ve kurulum ayni seritte ilerler; ilerleme arka yuzden okunur, serit kapatilamaz.

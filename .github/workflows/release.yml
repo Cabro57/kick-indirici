@@ -58,7 +58,7 @@ jobs:
           cp installer/LICENSE-ffmpeg.txt dist/
           python tools/make_manifest.py --version "$VERSION" \
             --base-url "https://github.com/Cabro57/kick-indirici/releases/download/$GITHUB_REF_NAME" \
-            --installer "KickIndirici-Setup-$VERSION.exe" --out dist/manifest.json \
+            --installer "KickIndirici-Setup-$VERSION.exe" --notice release/notice.json --out dist/manifest.json \
             KickIndirici.exe=dist/KickIndirici.exe ffmpeg.exe=dist/ffmpeg.exe LICENSE-ffmpeg.txt=dist/LICENSE-ffmpeg.txt
 
       - name: Surumu yayinla

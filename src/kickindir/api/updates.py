@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 
 from kickindir.config import ACTIVE_ALL, DATA_DIR, UPDATE_REPO, VERSION, app_dir, log
-from kickindir.core.i18n import t
+from kickindir.core.i18n import lang, t
 from kickindir.services import updater
 
 UA = f"KickIndirici/{VERSION}"
@@ -76,20 +76,26 @@ class UpdateMixin:
         self._release = {"version": latest, "mode": None}
         frozen = getattr(sys, "frozen", False)
         manifest = None
-        if frozen and assets.get("manifest.json"):
+        if assets.get("manifest.json"):                 # gelistirmede de: zorunluluk bilgisi orada
             try:
                 manifest = _get_json(assets["manifest.json"])
             except Exception as e:  # noqa: BLE001
                 log.info("manifest okunamadi: %s", e)
         setup = (manifest or {}).get("installer") or next(
             (u for n, u in assets.items() if re.fullmatch(r"KickIndirici-Setup-.*\.exe", n or "")), None)
-        if manifest and updater.usable(manifest) and updater.writable(app_dir()):
+        if frozen and manifest and updater.usable(manifest) and updater.writable(app_dir()):
             self._release.update(mode="files", manifest=manifest)
         elif frozen and setup and os.path.exists(os.path.join(app_dir(), "unins000.exe")):
             self._release.update(mode="installer", setup=setup)   # yeni manifest bicimi ya da yazilamayan klasor
+        # zorunlu guncelleme: bu surum manifestteki min'den eskiyse; neden secili dilde (yoksa Ingilizce)
+        req = (manifest or {}).get("required") or {}
+        reason = req.get("reason") if isinstance(req.get("reason"), dict) else {}
+        required = isinstance(req.get("min"), str) and bool(parts(req["min"])) and parts(VERSION) < parts(req["min"])
         return {"ok": True, "update": True, "current": VERSION, "version": latest,
                 "url": rel.get("html_url") or f"https://github.com/{UPDATE_REPO}/releases",
-                "auto": bool(self._release["mode"]), "notes": (rel.get("body") or "")[:600]}
+                "auto": bool(self._release["mode"]), "notes": (rel.get("body") or "")[:600],
+                "required": required,
+                "reason": str(reason.get(lang()) or reason.get("en") or "")[:500] if required else ""}
 
     def just_updated(self):
         """Guncellemeden sonraki ilk acilissa {"version", "url"}: arayuz "guncellendi" bildirimi gosterir."""
