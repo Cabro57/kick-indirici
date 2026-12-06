@@ -54,7 +54,7 @@ def main():
         manifest["required"] = {"min": notice["min_version"], "reason": notice["reason"]}
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2, ensure_ascii=False)
-    print(json.dumps(manifest, indent=2, ensure_ascii=False))
+    print(json.dumps(manifest, indent=2))     # konsol (CI: cp1252) Turkce yazamaz; dosya UTF-8
 
 
 if __name__ == "__main__":
