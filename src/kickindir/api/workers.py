@@ -18,7 +18,8 @@ from kickindir.services.chat_video import render_video
 from kickindir.config import LIVE_CHAT_LAG, LIVE_RETRY_FOR, LIVE_RETRY_QUICK, log
 from kickindir.core.engine import out_template
 from kickindir.core.i18n import t
-from kickindir.services.kick import kick_get, kick_time, live_info, live_variant, parse_link, playlist_duration, vod_thumb
+from kickindir.services.kick import (current_url, kick_get, kick_time, live_info, live_variant, parse_link, playlist_duration,
+                                     video_info, vod_thumb)
 from kickindir.core.util import UserError, fill_name, fmt_hms, trim_playlist
 
 
@@ -77,7 +78,7 @@ class WorkerMixin:
             opts["fixup"] = "never"     # TS -> MP4 duzeltmesini _cut ayni gecisde yapar (bir tam yazma eksik)
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(d.url, download=False)
+                info = ydl.extract_info(current_url(d.url), download=False)
                 if d.title == d.url:
                     d.title = info.get("title") or d.url
                 if not d.thumb:
@@ -169,7 +170,7 @@ class WorkerMixin:
                 raise UserError(t("err.mergeNeedsFfmpeg"))
             name = out_template(self._prefs["nameTemplate"], d.section, len(d.sections))
             with yt_dlp.YoutubeDL({**opts, "outtmpl": os.path.join(self._folder, name)}) as ydl:
-                info = ydl.extract_info(d.url, download=False)
+                info = ydl.extract_info(current_url(d.url), download=False)
                 if d.title == d.url:
                     d.title = info.get("title") or d.url
                 if not d.thumb:
@@ -459,7 +460,7 @@ class WorkerMixin:
                 m = re.search(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", d.url)
                 if not m:
                     raise UserError(t("err.chatVodOnly"))
-                v = kick_get(f"https://kick.com/api/v1/video/{m.group(1)}")
+                v = video_info(m.group(1), parse_link(d.url)[0])
                 ls = v.get("livestream") or {}
                 channel_id, vid = ls["channel_id"], m.group(1)[:12]
                 slug = (ls.get("channel") or {}).get("slug") or parse_link(d.url)[0] or "kick"

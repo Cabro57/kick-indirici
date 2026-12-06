@@ -1,4 +1,4 @@
-yt-dlp==2026.08.19   # 2026.10.21+ Kick VOD için NOT_FOUND veriyor (10.26 dahil)
+yt-dlp==2026.11.23   # Kick 2026-12 VOD sistemi (UUIDv7, web.kick.com playback) bu surumle geliyor
 curl_cffi
 pywebview
 pyinstaller

@@ -18,7 +18,7 @@ from kickindir.core.util import fill_name
 from kickindir.core.i18n import t
 from kickindir.services.chat import CHUNK, chat_entry, chat_page, fetch_range, hms
 from kickindir.services.chat_image import render_chat
-from kickindir.services.kick import kick_get, kick_time, pusher_forget, pusher_url
+from kickindir.services.kick import kick_get, kick_time, parse_link, pusher_forget, pusher_url, video_info
 
 PART = 20                 # panelin 5 dk'lik parcasi 20 sn'lik dilimlerle paralel cekilir: ~1 sn
 LIVE_KEEP = 2000          # canli panelde tutulan en fazla mesaj
@@ -200,11 +200,11 @@ class ChatMixin:
         if not m or entry.get("live"):
             return None
         spans = entry.get("sections") or ([entry["section"]] if entry.get("section") else None)
-        return self._vod_source(m.group(1), spans)
+        return self._vod_source(m.group(1), spans, parse_link(url)[0])
 
     @staticmethod
-    def _vod_source(uuid, spans=None):
-        v = kick_get(f"https://kick.com/api/v1/video/{uuid}")
+    def _vod_source(uuid, spans=None, slug=None):
+        v = video_info(uuid, slug)
         ls = v.get("livestream") or {}
         when = kick_time(ls.get("start_time") or ls.get("created_at"))
         if not spans:
@@ -247,7 +247,7 @@ class ChatMixin:
             key = (uuid, int(dur))
             if key in _density and not live:
                 return _density[key]
-            v = kick_get(f"https://kick.com/api/v1/video/{uuid}")
+            v = video_info(uuid)
             ls = v.get("livestream") or {}
             when, channel = kick_time(ls.get("start_time") or ls.get("created_at")), ls["channel_id"]
             width = max(60.0, math.ceil(dur / DENSITY_BINS))
